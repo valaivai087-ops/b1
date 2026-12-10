@@ -4951,7 +4951,7 @@
       const answer=state.answers[q.id];
       const done=qs.filter(item=>state.answers[item.id]!==undefined).length;
       const correct=qs.filter(item=>state.answers[item.id]===item.answer).length;
-      const isCloze=state.mode==='workbook'||state.mode==='allinone';
+      const gradeKey=qs.map(x=>x.id).join('|');window.lgB1SourceRuns||={};if(done===qs.length&&qs.length){window.lgB1SourceRuns[gradeKey]||=crypto.randomUUID();window.LifeOSGrades?.record({id:window.lgB1SourceRuns[gradeKey],unit:qs[0].id+' · '+state.mode,correct,total:qs.length})}const isCloze=state.mode==='workbook'||state.mode==='allinone';
       const group=isCloze?activeCloze():null;
       const checked=answer!==undefined;
       stage.innerHTML=`<div class="sp-toolbar"><label>跳到題目 <select data-sp-select aria-label="跳到本模式題目">${qs.map((item,i)=>`<option value="${i}" ${i===index?'selected':''}>第 ${isCloze?item.number:i+1} 題${state.answers[item.id]===undefined?'':' · 已作答'}</option>`).join('')}</select></label>
@@ -4985,7 +4985,7 @@
       const mode=event.target.closest('[data-sp-mode]');
       if(mode){state.mode=mode.dataset.spMode;render();return}
       const answer=event.target.closest('[data-sp-answer]');
-      if(answer){
+      if(answer){if(!window.LifeOSGrades?.require())return;
         const q=questions()[state.indices[state.mode]||0];
         if(state.answers[q.id]!==undefined)return;
         const i=Number(answer.dataset.spAnswer);
@@ -4999,7 +4999,7 @@
       const move=event.target.closest('[data-sp-move]');
       if(move){const next=(state.indices[state.mode]||0)+Number(move.dataset.spMove);
         if(next>=0&&next<questions().length){state.indices[state.mode]=next;render()}return}
-      if(event.target.closest('[data-sp-reset]')){
+      if(event.target.closest('[data-sp-reset]')){delete (window.lgB1SourceRuns||{})[questions().map(x=>x.id).join('|')];
         questions().forEach(q=>delete state.answers[q.id]);state.indices[state.mode]=0;render();
       }
     });

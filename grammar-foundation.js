@@ -1418,7 +1418,7 @@
       ${topics.map((topic,i) => card(topic,lessonId,i)).join('')}`;
     const lessonHeading = section.querySelector('h2');
     section.append(panel);
-    else section.prepend(panel);
+
     panel.addEventListener('click', event => {
       const jump = event.target.closest('[data-gf-jump]');
       if (jump) {
