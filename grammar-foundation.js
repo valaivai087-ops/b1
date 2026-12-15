@@ -1396,11 +1396,7 @@
           <button type="button" data-gf-source="${index}">在課文表格找這句</button>
           ${typeof window.b1Speak === 'function' ? `<button type="button" data-gf-speak="${index}">朗讀課文例句</button>` : ''}
         </div>
-        <div class="gf-quiz" data-gf-quiz="${index}">
-          <h4>換一句試試看</h4><p lang="en">${escape(topic.question)}</p>
-          <div class="gf-actions">${topic.options.map((option, i) => `<button type="button" class="gf-option" aria-pressed="false" data-gf-answer="${i}">${escape(option)}</button>`).join('')}</div>
-          <p class="gf-feedback" role="status" aria-live="polite"></p>
-        </div>
+
       </div>
     </details>`;
   }
