@@ -25,6 +25,26 @@
  const labels={vocab:'單字：英翻中',reverse:'單字：中翻英',listen:'聽力辨字',grammar:'文法填空',meaning:'課文句意',translation:'中翻英選擇題',review:'錯題重練'};
  const titles={vocab:'看英文，選中文',reverse:'看中文，選英文',listen:'先聽發音，再選單字',grammar:'選出符合課文的答案',meaning:'選出最貼近英文的意思',translation:'看中文，選出意思相符的英文',review:'把錯過的題再練一次'};
  let mode='reading',kind='vocab',run=null;
+ const LIMIT_MS=30*60*1000,TIMED_PREFIX='b1-mixed50-timed-v1:';
+ let countdownInterval=null;
+ const timedKey=owner=>TIMED_PREFIX+owner;
+ const ownerNow=()=>window.LifeOSGrades?.getProfile()?.studentKey;
+ function loadTimed(owner){if(!owner)return null;try{const x=JSON.parse(localStorage.getItem(timedKey(owner))||'null');return x&&x.owner===owner&&x.questions?.length===50&&Number.isFinite(x.deadline)&&typeof x.token==='string'&&['active','finished'].includes(x.state)&&Number.isInteger(x.index)&&x.index>=0&&x.index<50?x:null}catch{return null}}
+ function writeTimed(x){try{x.rev=(x.rev||0)+1;localStorage.setItem(timedKey(x.owner),JSON.stringify(x));return true}catch{return false}}
+ function clearTimed(x){try{const old=loadTimed(x.owner);if(old?.token===x.token)localStorage.removeItem(timedKey(x.owner))}catch{}}
+ function stopCountdown(){if(countdownInterval!==null)clearInterval(countdownInterval);countdownInterval=null}
+ function drawTimer(){const el=$('b1-exam-clock');if(!el||!run||run.state!=='active')return;const sec=Math.max(0,Math.ceil((run.deadline-Date.now())/1000));el.textContent='剩餘 '+String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0')+'（限時 30 分鐘）';el.style.background=sec<=300?'#a71919':'#17463b'}
+ function switchToTimed(x){if(!x)return;const id=x.unit.split(' · ')[0];if(lessons.some(l=>l.id===id))$('learn-lesson').value=id;history.replaceState(null,'','#'+id);mode='quiz';document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));lessons.forEach(l=>l.section.hidden=l!==lesson());run=x;if(x.state==='finished'){showResult(x);return}if(!guard.open)lockQuiz();renderQuestion();startCountdown()}
+ // Consult stored state before all answer actions, so another tab cannot start a
+ // fresh timer or overwrite a newer locked response for this same student.
+ function synchronize(){if(!run)return false;const latest=loadTimed(run.owner);if(latest&&latest.token===run.token&&latest.rev>run.rev){switchToTimed(latest);return false}if(latest&&latest.token!==run.token){switchToTimed(latest);return false}if(!latest){stopCountdown();unlockQuiz();run=null;renderHome();return false}return run.state==='active'}
+ function deadlineReached(){if(!run||run.state!=='active')return false;if(Date.now()<run.deadline)return false;expire();return true}
+ function startCountdown(){stopCountdown();if(deadlineReached())return;drawTimer();countdownInterval=setInterval(()=>{if(!run||run.state!=='active'){stopCountdown();return}if(!synchronize())return;if(!deadlineReached())drawTimer()},250)}
+ function resumeTimed(){const p=ownerNow();if(!p)return false;const x=loadTimed(p);if(!x)return false;if(run&&run.token===x.token&&run.rev===x.rev)return true;switchToTimed(x);return true}
+ function checkOnReturn(){if(run?.state==='active'&&synchronize()){if(!deadlineReached())drawTimer()}else if(!run)resumeTimed()}
+ window.addEventListener('pageshow',checkOnReturn);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkOnReturn()});
+ window.addEventListener('storage',e=>{if(e.key&&e.key===timedKey(ownerNow())){if(run?.state==='active')synchronize();else if(!run)resumeTimed()}});
  const guard=document.createElement('dialog');
  guard.id='b1-guard';guard.setAttribute('aria-label','作答中的測驗');
  guard.style.cssText='width:min(48rem, calc(100vw - 2rem));max-height:85dvh;overflow:auto;border:2px solid #17463b;border-radius:14px;padding:1rem';
@@ -34,7 +54,7 @@
  function lockQuiz(){window.speechSynthesis?.cancel();guard.append($('learn-stage'));guard.showModal();document.body.classList.add('b1-quiz-lock')}
  function unlockQuiz(){if(guard.open)guard.close();const stage=$('learn-stage');if(stage&&stage.parentElement===guard)panel.append(stage);document.body.classList.remove('b1-quiz-lock')}
  window.addEventListener('beforeunload',e=>{if(guard.open){e.preventDefault();e.returnValue=''}});
- const panel=document.createElement('div');panel.id='learning';panel.innerHTML=`<div class="learn-intro"><span class="eyebrow">ENGLISH BOOK 1 / 練習室</span><h2>讀懂，再練會。</h2><p>從課文出發，練習單字、文法與翻譯。每天一小回合，累積你的進步。</p></div><div class="learn-controls"><label>選擇課程<select id="learn-lesson">${lessons.map(l=>`<option value="${l.id}">${esc(l.title)}</option>`).join('')}</select></label><span>全課混合卷固定 50 題</span><a id="teacher-link" target="_blank" rel="noopener">本課教師講義 ↗</a></div><div class="learn-tabs" role="group" aria-label="學習模式">${[['reading','課文閱讀'],['quiz','本課測驗'],['history','學習紀錄']].map(([m,t])=>`<button data-mode="${m}" aria-pressed="${m==='reading'}">${t}</button>`).join('')}</div><div id="learn-stage"></div>`;
+ const panel=document.createElement('div');panel.id='learning';panel.innerHTML=`<div class="learn-intro"><span class="eyebrow">ENGLISH BOOK 1 / 練習室</span><h2>讀懂，再練會。</h2><p>從課文出發，練習單字、文法與翻譯。每天一小回合，累積你的進步。</p></div><div class="learn-controls"><label>選擇課程<select id="learn-lesson">${lessons.map(l=>`<option value="${l.id}">${esc(l.title)}</option>`).join('')}</select></label><span>全課混合卷固定 50 題｜限時 30 分鐘</span><a id="teacher-link" target="_blank" rel="noopener">本課教師講義 ↗</a></div><div class="learn-tabs" role="group" aria-label="學習模式">${[['reading','課文閱讀'],['quiz','本課測驗'],['history','學習紀錄']].map(([m,t])=>`<button data-mode="${m}" aria-pressed="${m==='reading'}">${t}</button>`).join('')}</div><div id="learn-stage"></div>`;
  document.querySelector('main').before(panel);
  function lesson(){return lessons.find(l=>l.id===$('learn-lesson').value)}
  function distinct(list,key){return [...new Map(list.map(x=>[x[key].trim().toLowerCase(),x])).values()]}
@@ -77,18 +97,22 @@
  }
 
  function bank(){return fullWrittenBank(lesson())}
- function setMode(next){if(guard.open)return;mode=next;run=null;window.speechSynthesis?.cancel();document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));lessons.forEach(l=>l.section.hidden=l!==lesson());$('teacher-link').href='https://valaivai087-ops.github.io/lifeos-line-apps-20260817/four-in-one-teacher/#B1-L'+lesson().id.slice(1).padStart(2,'0');renderHome()}
+ function setMode(next){if(guard.open)return;if(run?.state==='finished'&&loadTimed(run.owner)){showResult(run);return}if(resumeTimed())return;mode=next;run=null;window.speechSynthesis?.cancel();document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));lessons.forEach(l=>l.section.hidden=l!==lesson());$('teacher-link').href='https://valaivai087-ops.github.io/lifeos-line-apps-20260817/four-in-one-teacher/#B1-L'+lesson().id.slice(1).padStart(2,'0');renderHome()}
  function renderHome(){if(mode==='reading'){$('learn-stage').innerHTML='<p class="learn-note">本課完整課文、句型圖解與單字都在下方，新增練習接在教材之後。寬表格可左右滑動。</p>';return}if(mode==='history'){$('learn-stage').innerHTML=`<h3>最近練習</h3><p>${storageOK?'紀錄儲存在此瀏覽器；換裝置不會同步。':'瀏覽器未允許儲存，紀錄暫存在本次頁面。'}</p>${saved.history.length?'<ul class="history-list">'+saved.history.slice().reverse().slice(0,30).map(h=>`<li>${esc(h.date)} · ${esc(h.lesson)} · ${esc(h.label)} <b>${h.score}/${h.total}</b></li>`).join('')+'</ul>':'<p>完成第一回合後，就能看到成績。</p>'}`;return}const grades=window.LifeOSGrades;const stage=$('learn-stage');
    if(!grades?.hasIdentity()){stage.innerHTML='<div class="start-card"><h3>本課測驗</h3><p role="status">'+(grades?.isRestoringIdentity?.()?'正在帶入已綁定身分，請稍等。':'先確認學生身分，才能開始作答。')+'</p>'+(!grades?.isRestoringIdentity?.()?'<button class="primary" id="b1-identify">確認學生身分</button>':'')+'</div>';const b=$('b1-identify');if(b)b.onclick=()=>grades?.require();return}
-   const n=bank().length;stage.innerHTML='<div class="start-card"><h3>'+mixedLabel+'</h3><p>詞義、聽寫和課文語境填答。整卷無單選或自評。</p><button id="learn-start" class="primary">開始作答</button></div>';
+   const n=bank().length;stage.innerHTML='<div class="start-card"><h3>'+mixedLabel+'</h3><p>詞義、聽寫和課文語境填答。整卷無單選或自評。開始後倒數 30 分鐘；時間到自動交卷，未答題不計分，重整頁面不會重置時間。</p><button id="learn-start" class="primary">開始作答</button></div>';
    $('learn-start').disabled=n!==50;$('learn-start').onclick=()=>start(bank());}
- function start(questions){const grades=window.LifeOSGrades;if(!questions.length||!grades?.require())return;
- run={token:grades.newId(),questions,index:0,score:0,checked:false,missed:[],owner:grades.getProfile()?.studentKey,unit:lesson().id+' · '+mixedLabel};lockQuiz();renderQuestion();}
- window.addEventListener('lifeos-quiz-identity',()=>{if(mode!=='quiz')return;const owner=window.LifeOSGrades?.getProfile()?.studentKey;if(run&&run.owner!==owner){unlockQuiz();run=null;renderHome()}else if(!run)renderHome()});
+ function start(questions){const grades=window.LifeOSGrades;if(questions.length!==50||!grades?.require())return;
+ const owner=ownerNow();if(!owner)return;const existing=loadTimed(owner);if(existing){switchToTimed(existing);return}
+ const attempt={token:grades.newId(),questions,index:0,score:0,checked:false,missed:[],owner,unit:lesson().id+' · '+mixedLabel,deadline:Date.now()+LIMIT_MS,state:'active',draft:'',rev:0};
+ if(!writeTimed(attempt)){const root=$('learn-stage');const p=document.createElement('p');p.setAttribute('role','alert');p.textContent='瀏覽器無法保存計時紀錄，請改用允許本機儲存的瀏覽器後再測驗。';root.append(p);return}
+ run=attempt;lockQuiz();renderQuestion();startCountdown();}
+ window.addEventListener('lifeos-quiz-identity',()=>{const owner=ownerNow();if(run&&run.owner!==owner){stopCountdown();unlockQuiz();run=null}if(resumeTimed())return;if(mode==='quiz'&&!run)renderHome()});
  function renderQuestion(){
- const q=run.questions[run.index];run.checked=false;const root=$('learn-stage');
+ const q=run.questions[run.index];const root=$('learn-stage');
  root.replaceChildren();const box=document.createElement('div');box.className='question-card';root.append(box);
  const put=(tag,msg)=>{const e=document.createElement(tag);if(msg)e.textContent=msg;box.append(e);return e};
+ const clock=put('p','');clock.id='b1-exam-clock';clock.setAttribute('role','timer');clock.style.cssText='position:sticky;top:0;z-index:2;background:#17463b;color:white;padding:10px;border-radius:8px;text-align:center;font-weight:900;font-size:22px;margin:0 0 8px';drawTimer();
  put('p','第 '+(run.index+1)+' / '+run.questions.length+' 題｜已答對 '+run.score+' 題');
  const prompt=put('h3',q.prompt);prompt.style.whiteSpace='pre-line';
  if(q.kind==='listen'){const b=put('button','播放發音');b.onclick=e=>window.b1Speak(q.context,e.currentTarget);}
@@ -96,26 +120,48 @@
  input.autocomplete='off';input.spellcheck=false;input.setAttribute('aria-label','輸入英文答案');send.type='submit';send.textContent='送出並鎖定';form.append(input,send);
  const feedback=put('div');feedback.id='answer-feedback';feedback.setAttribute('role','status');
  const next=put('button','下一題');next.id='next-question';next.hidden=true;
- form.onsubmit=e=>{e.preventDefault();if(run.checked||!input.value.trim())return;const ok=canonTyped(input.value)===canonTyped(q.answer);input.readOnly=true;send.disabled=true;finishAnswer(q,ok);};
- next.onclick=()=>{if(!run.checked)return;if(++run.index===run.questions.length)complete();else renderQuestion()};
+ input.value=run.draft||'';
+ input.oninput=()=>{if(!synchronize()||deadlineReached()||run.checked)return;run.draft=input.value;writeTimed(run)};
+ form.onsubmit=e=>{e.preventDefault();if(!synchronize()||deadlineReached()||run.checked||!input.value.trim())return;run.draft=input.value;const ok=canonTyped(run.draft)===canonTyped(q.answer);input.readOnly=true;send.disabled=true;finishAnswer(q,ok);};
+ next.onclick=()=>{if(!synchronize()||deadlineReached()||!run.checked)return;if(run.index===run.questions.length-1){complete(false);return}run.index++;run.checked=false;run.lastGood=false;run.draft='';writeTimed(run);renderQuestion()};
+ if(run.checked){input.readOnly=true;send.disabled=true;showFeedback(q,run.lastGood,false)}
  }
- function finishAnswer(q,good){if(run.checked)return;run.checked=true;if(good){window.B1Points?.quiz(run.token+':'+run.index,q.kind);run.score++;delete saved.wrong[q.id]}else{saved.wrong[q.id]=q;run.missed.push(q)}persist();$('answer-feedback').innerHTML=`<p class="${good?'good':'bad'}"><b>${good?'✓ 已掌握':'再練一次就更熟了'}</b></p><p>正確答案：${esc(q.answer)}</p><p>目前答對 ${run.score} / ${run.index+1} 題；本題不能修改。</p>${q.explain?`<p>${esc(q.explain)}</p><p>${esc(q.context)}${q.zh?'<br>'+esc(q.zh):''}</p>`:`<p>${{vocab:'這是題目單字對應的中文意思。',reverse:'這個英文單字符合題目給的中文意思。',listen:'錄音念的是正確答案這個字。可再聽一次，對照發音與拼法。',meaning:'這個選項與題目的英文句意相符。',translation:'這個英文選項完整表達題目的中文意思。'}[q.kind]||''}</p>`}<button id="question-speak">🔊 聽英文</button>`;$('question-speak').onclick=e=>window.b1Speak(q.context,e.currentTarget);$('next-question').hidden=false;$('next-question').textContent=run.index===run.questions.length-1?'查看結果 →':'下一題 →';$('next-question').focus();window.B1Audio?.play(q.context,$('question-speak'),false)}
- function complete(){
- const attempt=run,total=attempt.questions.length;unlockQuiz();
- const label=mixedLabel;saved.history.push({date:new Date().toLocaleString('zh-TW'),lesson:lesson().id,label,score:attempt.score,total});
- saved.history=saved.history.slice(-100);persist();
- $('learn-stage').innerHTML=`<div class="start-card" data-lg-score><span class="eyebrow">回合完成</span><h3>${attempt.score} / ${total}</h3><p>本卷錯題：${attempt.missed.length} 題。</p><p id="b1-save-status" role="status"></p><button id="b1-retry-save" hidden>重試送出本回合</button> <button id="again" class="primary" disabled>再練一回合</button></div>`;
+ function finishAnswer(q,good){if(run.checked)return;run.checked=true;run.lastGood=good;if(good){window.B1Points?.quiz(run.token+':'+run.index,q.kind);run.score++;delete saved.wrong[q.id]}else{saved.wrong[q.id]=q;run.missed.push(q)}persist();writeTimed(run);showFeedback(q,good,true)}
+ function showFeedback(q,good,play){$('answer-feedback').innerHTML=`<p class="${good?'good':'bad'}"><b>${good?'✓ 已掌握':'再練一次就更熟了'}</b></p><p>正確答案：${esc(q.answer)}</p><p>目前答對 ${run.score} / ${run.index+1} 題；本題不能修改。</p>${q.explain?`<p>${esc(q.explain)}</p><p>${esc(q.context)}${q.zh?'<br>'+esc(q.zh):''}</p>`:`<p>${{vocab:'這是題目單字對應的中文意思。',reverse:'這個英文單字符合題目給的中文意思。',listen:'錄音念的是正確答案這個字。可再聽一次，對照發音與拼法。',meaning:'這個選項與題目的英文句意相符。',translation:'這個英文選項完整表達題目的中文意思。'}[q.kind]||''}</p>`}<button id="question-speak">🔊 聽英文</button>`;$('question-speak').onclick=e=>window.b1Speak(q.context,e.currentTarget);$('next-question').hidden=false;$('next-question').textContent=run.index===run.questions.length-1?'查看結果 →':'下一題 →';$('next-question').focus();if(play)window.B1Audio?.play(q.context,$('question-speak'),false)}
+ function expire(){
+ if(!run||run.state!=='active')return;
+ // Preserve any answer typed before the deadline, then treat every remaining
+ // unanswered question as incorrect. The grade token remains unchanged.
+ const first=run.index;
+ if(!run.checked&&run.draft.trim()){
+ const q=run.questions[first],good=canonTyped(run.draft)===canonTyped(q.answer);
+ if(good){window.B1Points?.quiz(run.token+':'+first,q.kind);run.score++;delete saved.wrong[q.id]}else{saved.wrong[q.id]=q;run.missed.push(q)}
+ run.checked=true;run.lastGood=good;
+ }
+ for(let i=first+(run.checked?1:0);i<run.questions.length;i++){const q=run.questions[i];saved.wrong[q.id]=q;run.missed.push(q)}
+ persist();complete(true);
+ }
+ function complete(timedOut){
+ if(!run||run.state!=='active')return;
+ stopCountdown();run.state='finished';run.timedOut=!!timedOut;writeTimed(run);showResult(run);
+ }
+ function showResult(attempt){
+ const total=attempt.questions.length;stopCountdown();unlockQuiz();
+ const label=mixedLabel;
+ try{const v=JSON.parse(localStorage.getItem(key)||'null');if(v&&Array.isArray(v.history))saved.history=v.history}catch{}
+ if(!saved.history.some(h=>h.token===attempt.token)){saved.history.push({token:attempt.token,date:new Date().toLocaleString('zh-TW'),lesson:attempt.unit.split(' · ')[0],label,score:attempt.score,total});saved.history=saved.history.slice(-100);persist()}
+ $('learn-stage').innerHTML=`<div class="start-card" data-lg-score><span class="eyebrow">${attempt.timedOut?'時間到，自動交卷':'回合完成'}</span><h3>${attempt.score} / ${total}</h3><p>本卷錯題：${attempt.missed.length} 題。</p><p id="b1-save-status" role="status"></p><button id="b1-retry-save" hidden>重試送出本回合</button> <button id="again" class="primary" disabled>再練一回合</button></div>`;
  const status=$('b1-save-status'),resend=$('b1-retry-save'),again=$('again');let sending=false;
- const send=async()=>{if(sending||run!==attempt)return;if(window.LifeOSGrades?.officialScores?.().some(r=>r.unit===attempt.unit)){status.textContent='已完成練習；首次正式成績不變。';again.disabled=false;return;}if(attempt.owner!==window.LifeOSGrades?.getProfile()?.studentKey||!attempt.owner){status.textContent='學生身分已變更，本回合不能送出。';return}
+ const send=async()=>{if(sending||run!==attempt)return;if(window.LifeOSGrades?.officialScores?.().some(r=>r.unit===attempt.unit)){status.textContent='已完成練習；首次正式成績不變。';clearTimed(attempt);again.disabled=false;return;}if(attempt.owner!==window.LifeOSGrades?.getProfile()?.studentKey||!attempt.owner){status.textContent='學生身分已變更，本回合不能送出。';return}
  sending=true;resend.hidden=true;status.textContent='正在送出成績…';
- try{await window.LifeOSGrades.recordVerified({id:attempt.token,unit:attempt.unit,correct:attempt.score,total,selfAssessed:false});status.textContent='雲端已確認收到本回合成績。';again.disabled=false}
+ try{await window.LifeOSGrades.recordVerified({id:attempt.token,unit:attempt.unit,correct:attempt.score,total,selfAssessed:false});status.textContent='雲端已確認收到本回合成績。';clearTimed(attempt);again.disabled=false}
  catch{status.textContent='雲端尚未確認收到。本回合可重試，不會重複計分。';resend.hidden=false}
  finally{sending=false}};
- resend.onclick=send;again.onclick=()=>start(bank());send();
+ resend.onclick=send;again.onclick=()=>{run=null;start(bank())};send();
  }
  panel.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));$('learn-lesson').onchange=()=>{history.replaceState(null,'','#'+lesson().id);setMode(mode)};
  document.querySelector('nav').addEventListener('click',e=>{const a=e.target.closest('a');if(guard.open){e.preventDefault();return}if(a){$('learn-lesson').value=a.hash.slice(1);setMode('reading')}});
  window.addEventListener('hashchange',()=>{if(guard.open)return;const id=location.hash.slice(1).replace(/^B1-L0?/,'L');if(lessons.some(l=>l.id===id)){$('learn-lesson').value=id;setMode('reading')}});
  const initial=location.hash.slice(1).replace(/^B1-L0?/,'L');if(lessons.some(l=>l.id===initial))$('learn-lesson').value=initial;
- setMode('reading');window.B1Practice={lessons,grammar,bank,makeBank,showMode:setMode};
+ setMode('reading');resumeTimed();window.B1Practice={lessons,grammar,bank,makeBank,showMode:setMode};
 })();
