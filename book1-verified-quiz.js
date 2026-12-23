@@ -47,8 +47,8 @@
  window.addEventListener('storage',e=>{if(e.key&&e.key===timedKey(ownerNow())){if(run?.state==='active')synchronize();else if(!run)resumeTimed()}});
  const guard=document.createElement('dialog');
  guard.id='b1-guard';guard.setAttribute('aria-label','作答中的測驗');
- guard.style.cssText='width:min(48rem, calc(100vw - 2rem));max-height:85dvh;overflow:auto;border:2px solid #17463b;border-radius:14px;padding:1rem';
- const mask=document.createElement('style');mask.textContent='#b1-guard::backdrop{background:#152c27}body.b1-quiz-lock > :not(#b1-guard):not(#lg-dialog){visibility:hidden!important}';
+ guard.style.cssText='box-sizing:border-box;position:fixed;inset:0;width:100%;max-width:none;height:100%;height:100dvh;max-height:none;margin:0;padding:clamp(8px,3vw,24px);border:0;border-radius:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;background:#f5f1e8';
+ const mask=document.createElement('style');mask.textContent='#b1-guard::backdrop{background:#152c27}#b1-guard>#learn-stage{max-width:48rem;margin:0 auto}#b1-guard .question-card{overflow-wrap:anywhere}#b1-guard .question-card form input{box-sizing:border-box;max-width:100%;font-size:max(16px,1em)}body.b1-quiz-lock > :not(#b1-guard):not(#lg-dialog){visibility:hidden!important}';
  document.head.append(mask);document.body.append(guard);
  guard.addEventListener('cancel',e=>e.preventDefault());
  function lockQuiz(){window.speechSynthesis?.cancel();guard.append($('learn-stage'));guard.showModal();document.body.classList.add('b1-quiz-lock')}
@@ -110,9 +110,9 @@
  window.addEventListener('lifeos-quiz-identity',()=>{const owner=ownerNow();if(run&&run.owner!==owner){stopCountdown();unlockQuiz();run=null}if(resumeTimed())return;if(mode==='quiz'&&!run)renderHome()});
  function renderQuestion(){
  const q=run.questions[run.index];const root=$('learn-stage');
- root.replaceChildren();const box=document.createElement('div');box.className='question-card';root.append(box);
+ root.replaceChildren();guard.scrollTop=0;const box=document.createElement('div');box.className='question-card';root.append(box);
  const put=(tag,msg)=>{const e=document.createElement(tag);if(msg)e.textContent=msg;box.append(e);return e};
- const clock=put('p','');clock.id='b1-exam-clock';clock.setAttribute('role','timer');clock.style.cssText='position:sticky;top:0;z-index:2;background:#17463b;color:white;padding:10px;border-radius:8px;text-align:center;font-weight:900;font-size:22px;margin:0 0 8px';drawTimer();
+ const clock=put('p','');clock.id='b1-exam-clock';clock.setAttribute('role','timer');clock.style.cssText='position:static;background:#17463b;color:white;padding:10px;border-radius:8px;text-align:center;font-weight:900;font-size:22px;margin:0 0 8px';drawTimer();
  put('p','第 '+(run.index+1)+' / '+run.questions.length+' 題｜已答對 '+run.score+' 題');
  const prompt=put('h3',q.prompt);prompt.style.whiteSpace='pre-line';
  if(q.kind==='listen'){const b=put('button','播放發音');b.onclick=e=>window.b1Speak(q.context,e.currentTarget);}
