@@ -109,6 +109,7 @@
  run=attempt;lockQuiz();renderQuestion();startCountdown();}
  window.addEventListener('lifeos-quiz-identity',()=>{const owner=ownerNow();if(run&&run.owner!==owner){stopCountdown();unlockQuiz();run=null}if(resumeTimed())return;if(mode==='quiz'&&!run)renderHome()});
  function renderQuestion(){
+ window.speechSynthesis?.cancel();
  const q=run.questions[run.index];const root=$('learn-stage');
  root.replaceChildren();guard.scrollTop=0;const box=document.createElement('div');box.className='question-card';root.append(box);
  const put=(tag,msg)=>{const e=document.createElement(tag);if(msg)e.textContent=msg;box.append(e);return e};
@@ -142,6 +143,7 @@
  persist();complete(true);
  }
  function complete(timedOut){
+ window.speechSynthesis?.cancel();
  if(!run||run.state!=='active')return;
  stopCountdown();run.state='finished';run.timedOut=!!timedOut;writeTimed(run);showResult(run);
  }
