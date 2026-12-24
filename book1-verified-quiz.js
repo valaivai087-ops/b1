@@ -114,7 +114,7 @@
  root.replaceChildren();guard.scrollTop=0;const box=document.createElement('div');box.className='question-card';root.append(box);
  const put=(tag,msg)=>{const e=document.createElement(tag);if(msg)e.textContent=msg;box.append(e);return e};
  const clock=put('p','');clock.id='b1-exam-clock';clock.setAttribute('role','timer');clock.style.cssText='position:static;background:#17463b;color:white;padding:10px;border-radius:8px;text-align:center;font-weight:900;font-size:22px;margin:0 0 8px';drawTimer();
- put('p','第 '+(run.index+1)+' / '+run.questions.length+' 題｜已答對 '+run.score+' 題');
+ const scoreLine=put('p','第 '+(run.index+1)+' / '+run.questions.length+' 題｜目前卷面得分 '+run.score+' / '+run.questions.length+' 分');scoreLine.id='b1-current-score';scoreLine.setAttribute('aria-live','polite');
  const prompt=put('h3',q.prompt);prompt.style.whiteSpace='pre-line';
  if(q.kind==='listen'){const b=put('button','播放發音');b.onclick=e=>window.b1Speak(q.context,e.currentTarget);}
  const form=put('form'), input=document.createElement('input'),send=document.createElement('button');
@@ -128,7 +128,7 @@
  if(run.checked){input.readOnly=true;send.disabled=true;showFeedback(q,run.lastGood,false)}
  }
  function finishAnswer(q,good){if(run.checked)return;run.checked=true;run.lastGood=good;if(good){window.B1Points?.quiz(run.token+':'+run.index,q.kind);run.score++;delete saved.wrong[q.id]}else{saved.wrong[q.id]=q;run.missed.push(q)}persist();writeTimed(run);showFeedback(q,good,true)}
- function showFeedback(q,good,play){$('answer-feedback').innerHTML=`<p class="${good?'good':'bad'}"><b>${good?'✓ 已掌握':'再練一次就更熟了'}</b></p><p>正確答案：${esc(q.answer)}</p><p>目前答對 ${run.score} / ${run.index+1} 題；本題不能修改。</p>${q.explain?`<p>${esc(q.explain)}</p><p>${esc(q.context)}${q.zh?'<br>'+esc(q.zh):''}</p>`:`<p>${{vocab:'這是題目單字對應的中文意思。',reverse:'這個英文單字符合題目給的中文意思。',listen:'錄音念的是正確答案這個字。可再聽一次，對照發音與拼法。',meaning:'這個選項與題目的英文句意相符。',translation:'這個英文選項完整表達題目的中文意思。'}[q.kind]||''}</p>`}<button id="question-speak">🔊 聽英文</button>`;$('question-speak').onclick=e=>window.b1Speak(q.context,e.currentTarget);$('next-question').hidden=false;$('next-question').textContent=run.index===run.questions.length-1?'查看結果 →':'下一題 →';$('next-question').focus();if(play)window.B1Audio?.play(q.context,$('question-speak'),false)}
+ function showFeedback(q,good,play){const scoreLine=$('b1-current-score');if(scoreLine)scoreLine.textContent='第 '+(run.index+1)+' / '+run.questions.length+' 題｜目前卷面得分 '+run.score+' / '+run.questions.length+' 分';$('answer-feedback').innerHTML=`<p class="${good?'good':'bad'}"><b>${good?'✓ 答對了！':'✗ 答錯了！'}</b>｜本題得分：<b>${good?1:0} / 1 分</b></p><p>正確答案：${esc(q.answer)}</p><p>目前卷面得分：${run.score} / ${run.questions.length} 分；已答 ${run.index+1} 題；本題不能修改。</p><p>解析：</p>${q.explain?`<p>${esc(q.explain)}</p><p>${esc(q.context)}${q.zh?'<br>'+esc(q.zh):''}</p>`:`<p>${{vocab:'這是題目單字對應的中文意思。',reverse:'這個英文單字符合題目給的中文意思。',listen:'錄音念的是正確答案這個字。可再聽一次，對照發音與拼法。',meaning:'這個選項與題目的英文句意相符。',translation:'這個英文選項完整表達題目的中文意思。'}[q.kind]||''}</p>`}<button id="question-speak">🔊 聽英文</button>`;$('question-speak').onclick=e=>window.b1Speak(q.context,e.currentTarget);$('next-question').hidden=false;$('next-question').textContent=run.index===run.questions.length-1?'查看結果 →':'下一題 →';$('next-question').focus();if(play)window.B1Audio?.play(q.context,$('question-speak'),false)}
  function expire(){
  if(!run||run.state!=='active')return;
  // Preserve any answer typed before the deadline, then treat every remaining
