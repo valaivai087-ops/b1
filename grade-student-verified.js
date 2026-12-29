@@ -16,12 +16,17 @@ function storedIdentity(){
  if(!parsed?.uid||!parsed?.idToken)throw Error('手機上的綁定資料目前無法讀取');
  return parsed;
 }
+const guide='先回原裝置、原瀏覽器補傳，勿清除資料。換機請老師核身並重發一次性新碼，舊碼停用。iPhone 用 Safari、Android 用 Chrome 一般分頁，避免 LINE 內開或無痕。';
+function checkStorage(){
+ try{const k=key+'-check-'+Math.random();localStorage.setItem(k,'1');if(localStorage.getItem(k)!=='1')throw Error();localStorage.removeItem(k)}
+ catch{throw Error('storage')}
+}
 function statusForIdentity(){
  if(profile)return '身分已確認｜只累計成功送出的測驗';
  if(restoring)return '正在確認原本綁定，不用輸入新碼。';
  if(restoreState==='retry')return '原綁定還在，這次未能完成雲端確認。按「重試原綁定」，不要重綁。';
- if(restoreState==='blocked')return '無法讀取這個瀏覽器的綁定資料。請回到原本的 LINE 或 Safari 一般分頁，不要清除網站資料。';
- if(restoreState==='review')return '原綁定目前未獲雲端確認。先重試，若仍失敗請老師查身分，不要自行換碼。';
+ if(restoreState==='blocked')return '無法讀取本機身分，請確認網站儲存權限。'+guide+'';
+ if(restoreState==='review')return '授權未通過，可能已重發新碼。請先重試，仍失敗請老師核對。'+guide+'';
  return '這個瀏覽器未找到綁定。換回原本的入口，或首次使用時再輸入老師發的碼。';
 }
 function load(){
@@ -34,12 +39,12 @@ function load(){
    if(!auth){profile=null;records=[];restoreState='missing';return false;}
    restoreState='retry';restoring=true;render();
    stage='network';const t=await token();
-   const next=C.unpack(await C.request(C.DB+'/englishGradeProfiles/'+auth.uid,t));
+   stage='profile';const next=C.unpack(await C.request(C.DB+'/englishGradeProfiles/'+auth.uid,t));
    if(!next?.studentKey||next.uid!==auth.uid){restoreState='review';return false;}
-   const rows=await C.query('englishGradeAttempts',t,C.equal('studentKey',next.studentKey));
+   stage='history';const rows=await C.query('englishGradeAttempts',t,C.equal('studentKey',next.studentKey));
    profile=next;records=rows;restoreState='verified';return true;
   }catch(e){
-   restoreState=stage==='storage'?'blocked':([401,403,404].includes(e?.status)?'review':'retry');
+   restoreState=stage==='profile'&&e?.status===404?'missing':stage==='storage'?'blocked':([401,403,404].includes(e?.status)?'review':'retry');
    return false;
   }finally{
    if(restoreState!=='verified'){profile=null;records=[];}
@@ -55,10 +60,17 @@ function retryOnReturn(){
 function totals(){let a=officialScores();return{points:a.reduce((n,x)=>n+x.points,0),max:a.reduce((n,x)=>n+x.maxPoints,0),count:a.length}}
 function identity(){return profile?[profile.className,profile.seat+'號',profile.studentName].join(' · '):(restoring?'確認原本綁定中':restoreState==='missing'?'此瀏覽器尚未綁定':'原綁定待確認')}
 function status(s){const e=document.querySelector('#lg-status');if(e)e.textContent=s}
-function render(){if(bindingShown!==profile||restoringShown!==restoring){bindingShown=profile;restoringShown=restoring;window.dispatchEvent(new Event('lifeos-quiz-identity'));}const bar=document.getElementById('lg-bar');if(!bar)return;const t=totals();bar.querySelector('#lg-person').textContent=identity();bar.querySelector('#lg-total').textContent='雲端累積測驗 '+t.points+' / '+t.max+' 分 · '+t.count+' 次';const btn=bar.querySelector('#lg-identify');btn.textContent=profile?'查看本機綁定':(restoreState==='missing'?'首次綁定':'重試原綁定');status(statusForIdentity());stamp()}
+function render(){if(bindingShown!==profile||restoringShown!==restoring){bindingShown=profile;restoringShown=restoring;window.dispatchEvent(new Event('lifeos-quiz-identity'));}const bar=document.getElementById('lg-bar');if(!bar)return;const t=totals();bar.querySelector('#lg-person').textContent=identity();bar.querySelector('#lg-total').textContent='雲端累積測驗 '+t.points+' / '+t.max+' 分 · '+t.count+' 次';const btn=bar.querySelector('#lg-identify');btn.textContent=profile?'查看本機綁定':(restoreState==='missing'?'首次綁定／新碼復原':'重試原綁定');status(statusForIdentity());stamp()}
 function stamp(){document.querySelectorAll('[data-lg-score]').forEach(el=>{let badge=el.querySelector(':scope > .lg-stamp');if(!badge){badge=document.createElement('div');badge.className='lg-stamp';el.append(badge)}const t=totals(),text=identity()+'｜雲端累積 '+t.points+' 分';if(badge.textContent!==text)badge.textContent=text})}
 function dialog(){let d=document.getElementById('lg-dialog');if(!d){d=document.createElement('dialog');d.id='lg-dialog';document.body.append(d)}return d}
-function bindForm(){const d=dialog();d.innerHTML='<h2>綁定學生身分</h2><p>請使用老師發給本人的專屬驗證碼。綁定後學生端不能改姓名、班級或座號。</p><form id="lg-bind"><label>姓名<input name="studentName" required maxlength="40" autocomplete="name"></label><label>班級<input name="className" required maxlength="30"></label><label>座號<input name="seat" required maxlength="6"></label><label>老師發的驗證碼<input name="code" required autocomplete="off"></label><button>確認綁定</button><button type="button" id="lg-cancel">先閱讀教材</button><p id="lg-bind-error" role="alert"></p></form>';d.querySelector('#lg-cancel').onclick=()=>d.close();d.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),data=Object.fromEntries([...f].map(([k,v])=>[k,String(v).trim()]));const btn=e.target.querySelector('button');btn.disabled=true;try{if(!auth){let a=await C.request('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+C.APIKEY,null,{returnSecureToken:true});auth={uid:a.localId,idToken:a.idToken,refreshToken:a.refreshToken,expires:Date.now()+Number(a.expiresIn)*1000};localStorage.setItem(key,JSON.stringify(auth))}const t=await token(),hash=await C.digest(data.code.replace(/[-\s]/g,'').toUpperCase());const p={uid:auth.uid,studentName:data.studentName,className:data.className,seat:data.seat,studentKey:await C.digest(data.className+'\0'+data.seat+'\0'+data.studentName),codeHash:hash};await C.request(C.DB+':commit',t,{writes:[C.write('englishGradeProfiles/'+auth.uid,p,'boundAt',false),{update:{name:C.ROOT+'/englishGradeCodes/'+hash,fields:C.fields({ownerUid:auth.uid})},updateMask:{fieldPaths:['ownerUid']},updateTransforms:[{fieldPath:'boundAt',setToServerValue:'REQUEST_TIME'}],currentDocument:{exists:true}}]});await load();if(!profile)throw Error('身分紀錄尚未成功載入');d.close()}catch(err){d.querySelector('#lg-bind-error').textContent='綁定未成功：請核對姓名、班級、座號及驗證碼；已綁定其他裝置時請老師重發。'}finally{btn.disabled=false}};d.showModal()}
+function bindForm(){if(profile||restoring||restoreState!=='missing')return;const d=dialog();d.innerHTML='<h2>綁定學生身分</h2><p>請使用老師發給本人的專屬驗證碼。姓名、班級與座號須和老師名單完全相同，含前導零。</p><p>'+guide+'</p><form id="lg-bind"><label>姓名<input name="studentName" required maxlength="40" autocomplete="name"></label><label>班級<input name="className" required maxlength="30"></label><label>座號<input name="seat" required maxlength="6"></label><label>首次碼或老師重發的新碼<input autocapitalize="characters" spellcheck="false" name="code" required autocomplete="off"></label><button>確認綁定</button><button type="button" id="lg-cancel">先閱讀教材</button><p id="lg-bind-error" role="alert"></p></form>';d.querySelector('#lg-cancel').onclick=()=>d.close();d.querySelector('form').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),data=Object.fromEntries([...f].map(([k,v])=>[k,String(v).trim()]));const btn=e.target.querySelector('button');btn.disabled=true;let phase='storage';const warn=d.querySelector('#lg-bind-error');warn.textContent='';
+ try{checkStorage();if(storedIdentity()?.uid!==auth?.uid){await load();throw Error('changed')}
+ phase='signup';if(!auth){let a=await C.request('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+C.APIKEY,null,{returnSecureToken:true});auth={uid:a.localId,idToken:a.idToken,refreshToken:a.refreshToken,expires:Date.now()+Number(a.expiresIn)*1000};phase='storage';if(storedIdentity()){auth=null;await load();throw Error('changed')}try{localStorage.setItem(key,JSON.stringify(auth))}catch(e){auth=null;throw e}}
+ phase='token';const t=await token(),hash=await C.digest(data.code.replace(/[-\s]/g,'').toUpperCase());const p={uid:auth.uid,studentName:data.studentName,className:data.className,seat:data.seat,studentKey:await C.digest(data.className+'\0'+data.seat+'\0'+data.studentName),codeHash:hash};phase='storage';if(storedIdentity()?.uid!==p.uid)throw Error('changed');phase='commit';await C.request(C.DB+':commit',t,{writes:[C.write('englishGradeProfiles/'+auth.uid,p,'boundAt',false),{update:{name:C.ROOT+'/englishGradeCodes/'+hash,fields:C.fields({ownerUid:auth.uid})},updateMask:{fieldPaths:['ownerUid']},updateTransforms:[{fieldPath:'boundAt',setToServerValue:'REQUEST_TIME'}],currentDocument:{exists:true}}]});phase='receipt';await load();if(!profile||profile.uid!==p.uid)throw Error('receipt');d.close()}catch(err){if(phase==='commit'&&(!err.status||err.status===409||err.status===403)){
+ await load();if(profile){d.close();return}
+ }
+ const msg=err.message==='changed'?'其他分頁的身分已變動，請重新整理。':phase==='storage'?'無法儲存身分，請允許網站儲存空間後再試。':phase==='receipt'?'已送出綁定，請關閉視窗並重試原綁定，勿重發。':err.status===429?'嘗試次數過多，請稍後再試。':phase==='commit'&&[400,403,404,409].includes(err.status)?'雲端未核准。請核對完整驗證碼、姓名、班級和座號。已使用或停用的碼無法換機。':err.status===401||err.status===403?'登入授權未通過，請聯絡老師。':'連線中斷或伺服器未回應，請恢復網路後重新整理確認。';
+ warn.textContent=msg;if(restoreState!=='missing')warn.textContent+=' 請關閉視窗重試原綁定。'}finally{btn.disabled=false}};d.showModal()}
 function requireIdentity(){if(profile)return true;if(restoring||restoreFlight)return false;if(restoreState!=='missing'){void load();return false;}if(!dialog().open)bindForm();return false}
 function receipt(r){const t=totals();return '<div class="lg-receipt"><h3>測驗提交紀錄</h3><b>'+C.escape(identity())+'</b><p>'+C.escape(r.appName)+'｜'+C.escape(r.unit)+'</p><p class="lg-large">本次 '+r.points+' / '+r.maxPoints+' 分</p><p>本 APP 雲端累積：'+t.points+' / '+t.max+' 分（'+t.count+' 次）</p><p>雲端日期：'+C.date(r.submittedAt)+'</p><p>查核碼：<code>'+C.escape(r.id)+'</code></p><p>'+ (r.selfAssessed?'自評紀錄，不計入客觀測驗累積。':'本次計分由原APP產生；此憑證證明提交身分與時間，不代表監考認證。')+'</p><p>老師以成績台核對，截圖本身不是唯一依據。</p></div>'}
 async function record(x){if(!profile){status('未綁定身分：本次不列入雲端正式紀錄');return}if(!Number.isInteger(x.correct)||!Number.isInteger(x.total)||x.total<1||x.correct<0||x.correct>x.total)return;const id=x.id||C.uuid();if(!sameOwner())throw Error('學生身分已變更');restorePending();const points=x.points??x.correct,maxPoints=x.maxPoints??x.total;const r={uid:auth.uid,studentName:profile.studentName,className:profile.className,seat:profile.seat,studentKey:profile.studentKey,codeHash:profile.codeHash,appId:APP,appName:NAME,unit:String(x.unit||'測驗').slice(0,150),correct:x.correct,total:x.total,points,maxPoints,selfAssessed:!!x.selfAssessed,sourceVersion:'2026-12-10',attemptKey:id};const entry={id,data:r};const old=pending.find(p=>p.id===id);if(old&&!confirmed({id,...old.data},entry))throw Error('同一回合的分數不同');if(!old){localStorage.setItem(outKey(entry),JSON.stringify(entry));pending.push(entry)}await flush()}
