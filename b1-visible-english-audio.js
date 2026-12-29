@@ -37,7 +37,7 @@
     'main section .gf-glossary p','main section .mt-value','main section .mt-practice > p',
     'main section .mt-result > p','main section .mt-school p',
     'main section .sa-cloze-example','main section .sa-cloze-answer','main section .sa-cloze-reason',
-    'main section .sa-grammar-line','main section .sa-tag-p span','main section h2',
+    'main section h2',
     '#b1-guard .question-card > h3'
   ].join(',');
   function make(target,input){
